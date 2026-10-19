@@ -1,0 +1,31 @@
+name: Web Team Review
+
+# Posts a web-team review comment on new site PRs as the victor-van-dort
+# account, using a classic PAT stored in the VICTOR_TOKEN repository secret.
+
+on:
+  pull_request:
+    types: [opened]
+    branches: [main]
+    paths:
+      - "src/**"
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    if: github.event.pull_request.user.login != 'victor-van-dort'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Leave review comment as victor-van-dort
+        env:
+          GH_TOKEN: ${{ secrets.VICTOR_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::VICTOR_TOKEN secret is not set; skipping web team review."
+            exit 0
+          fi
+
+          gh pr review "$PR_URL" --comment --body "Looks great! One request from the web team: please add a **Shop now** button to the banner that scrolls down to the products."
