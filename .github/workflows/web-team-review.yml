@@ -1,7 +1,9 @@
 name: Web Team Review
 
-# Posts a web-team review comment on new site PRs as the victor-van-dort
-# account, using a classic PAT stored in the VICTOR_TOKEN repository secret.
+# Posts a web-team inline review comment (a resolvable thread) on new site PRs
+# as the victor-van-dort account, using a classic PAT stored in the
+# VICTOR_TOKEN repository secret. Run it manually with a PR number to re-post
+# on an existing PR.
 
 on:
   pull_request:
@@ -9,23 +11,118 @@ on:
     branches: [main]
     paths:
       - "src/**"
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number to review"
+        required: true
+        type: number
 
 permissions:
   contents: read
 
 jobs:
   review:
-    if: github.event.pull_request.user.login != 'victor-van-dort'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'victor-van-dort'
     runs-on: ubuntu-latest
     steps:
-      - name: Leave review comment as victor-van-dort
+      - name: Leave inline review comment as victor-van-dort
         env:
           GH_TOKEN: ${{ secrets.VICTOR_TOKEN }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          REVIEW_BODY: "The campaign runs Oct 24–31, but the banner only shows the end date. Can the banner text show the full date range so shoppers know when it starts?"
+        shell: python3 {0}
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::warning::VICTOR_TOKEN secret is not set; skipping web team review."
-            exit 0
-          fi
+          import json, os, re, sys, urllib.error, urllib.request
 
-          gh pr review "$PR_URL" --comment --body "Looks great! One request from the web team: please add a **Copy** button next to the promo code so shoppers can copy it in one click."
+          token = os.environ.get("GH_TOKEN", "")
+          if not token:
+              print("::warning::VICTOR_TOKEN secret is not set; skipping web team review.")
+              sys.exit(0)
+
+          api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+          repo = os.environ["GITHUB_REPOSITORY"]
+          number = os.environ["PR_NUMBER"]
+          body = os.environ["REVIEW_BODY"]
+
+          def request(method, path, data=None):
+              req = urllib.request.Request(
+                  f"{api}/repos/{repo}/pulls/{number}{path}",
+                  method=method,
+                  data=None if data is None else json.dumps(data).encode(),
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req) as resp:
+                      return json.load(resp)
+              except urllib.error.HTTPError as err:
+                  print(f"::error::{method} {req.full_url} failed ({err.code}): {err.read().decode()}")
+                  sys.exit(1)
+
+          pr = request("GET", "")
+          if pr["user"]["login"] == "victor-van-dort":
+              print("PR was opened by victor-van-dort; skipping.")
+              sys.exit(0)
+
+          files, page = [], 1
+          while True:
+              batch = request("GET", f"/files?per_page=100&page={page}")
+              files += batch
+              if len(batch) < 100:
+                  break
+              page += 1
+
+          def added_lines(patch):
+              """Return (new-file line number, text) for each added line in a patch."""
+              lines, new = [], 0
+              for raw in patch.splitlines():
+                  hunk = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", raw)
+                  if hunk:
+                      new = int(hunk.group(1))
+                  elif raw.startswith("+"):
+                      lines.append((new, raw[1:]))
+                      new += 1
+                  elif not raw.startswith(("-", "\\")):
+                      new += 1
+              return lines
+
+          def file_rank(name):
+              if re.search(r"__tests__/|\.(test|spec)\.", name):
+                  return 2
+              return 0 if "banner" in name.lower() else 1
+
+          src_files = sorted(
+              (f for f in files if f["filename"].startswith("src/") and f["status"] != "removed" and f.get("patch")),
+              key=lambda f: file_rank(f["filename"]),
+          )
+          added = [(f["filename"], added_lines(f["patch"])) for f in src_files]
+
+          def find(pattern):
+              for path, lines in added:
+                  for line, text in lines:
+                      if re.search(pattern, text, re.IGNORECASE):
+                          return path, line, text
+              return None
+
+          # Prefer the banner's end date, then the promo code, then any added line.
+          target = find(r"\bOct(ober)?\b|\b31\b") or find(r"BOO20|\.code\b") or find(r"\S")
+
+          if target is None:
+              print("::warning::No added src/** lines to comment on; posting a top-level review instead.")
+              request("POST", "/reviews", {"commit_id": pr["head"]["sha"], "event": "COMMENT", "body": body})
+              sys.exit(0)
+
+          path, line, text = target
+          print(f"Commenting on {path}:{line}: {text.strip()}")
+          comment = request("POST", "/comments", {
+              "commit_id": pr["head"]["sha"],
+              "path": path,
+              "line": line,
+              "side": "RIGHT",
+              "body": body,
+          })
+          print(f"Posted {comment['html_url']}")
