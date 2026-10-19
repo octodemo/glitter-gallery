@@ -28,4 +28,4 @@ jobs:
             exit 0
           fi
 
-          gh pr review "$PR_URL" --comment --body "Looks great! One request from the web team: please add a **Shop now** button to the banner that scrolls down to the products."
+          gh pr review "$PR_URL" --comment --body "Looks great! One request from the web team: please add a **Copy** button next to the promo code so shoppers can copy it in one click."
