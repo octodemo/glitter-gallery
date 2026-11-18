@@ -104,6 +104,20 @@ npm run lint    # ESLint
 npm run build   # Production build
 ```
 
+## Campaign review
+
+The [campaign reviewer](.github/workflows/campaign-review.md) checks
+promotion-related pull requests against an explicitly linked campaign brief,
+storefront copy, promo rules, and the existing CI results. It posts a
+non-blocking review for actionable findings or missing information; it does not
+change or merge code. Link the campaign brief in the pull request so its terms
+can be checked. The existing web-team review workflow remains separate.
+
+The reviewer runs on same-repository pull requests that touch `src/`, `prisma/`,
+or `public/`, when the triggering actor has write access. After editing the
+reviewer, run `gh aw compile campaign-review` and commit both the Markdown
+source and generated `.lock.yml` file.
+
 ---
 
 ## 🚀 Deployment
