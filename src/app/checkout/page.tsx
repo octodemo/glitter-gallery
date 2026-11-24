@@ -8,7 +8,6 @@ import {
   type AddressFieldErrors,
 } from "@/lib/address";
 import OrderTotals from "@/components/OrderTotals";
-import PromoCodeForm from "@/components/PromoCodeForm";
 import { useCart } from "@/lib/cart-context";
 import { US_STATES } from "@/lib/us-states";
 
@@ -22,17 +21,10 @@ const fieldErrorClassName = "mt-1 text-sm text-red-600 dark:text-red-400";
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { items, promo, promoEvaluation, removePromo, clearCart } = useCart();
+  const { items, clearCart } = useCart();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<AddressFieldErrors>({});
-
-  // Clear a stale order error once the shopper applies or removes a promo code.
-  const [errorPromo, setErrorPromo] = useState(promo);
-  if (promo !== errorPromo) {
-    setErrorPromo(promo);
-    setError(null);
-  }
 
   async function handleSubmit(
     e: React.FormEvent<HTMLFormElement>
@@ -66,8 +58,6 @@ export default function CheckoutPage() {
         productId: item.id,
         quantity: item.quantity,
       })),
-      // Only send a code the current cart qualifies for; the server re-checks it.
-      promoCode: promo && promoEvaluation?.eligible ? promo.code : undefined,
     };
 
     try {
@@ -80,15 +70,6 @@ export default function CheckoutPage() {
       const data = await response.json();
 
       if (!response.ok) {
-        if (data.promoCodeRejected) {
-          removePromo();
-          // Keep this error visible after the promo is removed.
-          setErrorPromo(null);
-          setError(
-            `${data.error ?? "That promo code couldn't be applied."} We removed it from your order — please review your total and try again.`
-          );
-          return;
-        }
         setError(data.error ?? "Checkout failed. Please try again.");
         return;
       }
@@ -113,12 +94,6 @@ export default function CheckoutPage() {
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
       <h1 className="text-3xl font-bold text-purple-900 mb-8 dark:text-purple-100">Checkout</h1>
-      <section
-        aria-label="Promo code"
-        className="bg-white rounded-2xl shadow-md border border-purple-100 p-6 mb-6 dark:bg-slate-900 dark:border-slate-700"
-      >
-        <PromoCodeForm />
-      </section>
       <form
         onSubmit={handleSubmit}
         className="bg-white rounded-2xl shadow-md border border-purple-100 p-6 space-y-4 dark:bg-slate-900 dark:border-slate-700"

@@ -1,12 +1,7 @@
-import {
-  INVALID_PROMO_CODE_MESSAGE,
-  isWellFormedPromoCode,
-  normalizePromoCode,
-} from "@/lib/promo";
-
 export const MAX_ITEM_QUANTITY = 999;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ORDER_FIELDS = new Set(["name", "email", "address", "items"]);
 
 export interface OrderRequestItem {
   productId: string;
@@ -18,7 +13,6 @@ export interface OrderRequest {
   email: string;
   address: string;
   items: OrderRequestItem[];
-  promoCode: string | null;
 }
 
 export type OrderRequestParseResult =
@@ -39,6 +33,12 @@ export function parseOrderRequest(body: unknown): OrderRequestParseResult {
   }
 
   const input = body as Record<string, unknown>;
+  if (Object.keys(input).some((key) => !ORDER_FIELDS.has(key))) {
+    return {
+      ok: false,
+      error: "Checkout details changed. Please refresh and review your ethically sourced glitter order.",
+    };
+  }
   const name = readString(input.name);
   const email = readString(input.email);
   const address = readString(input.address);
@@ -84,20 +84,6 @@ export function parseOrderRequest(body: unknown): OrderRequestParseResult {
     quantities.set(productId, merged);
   }
 
-  let promoCode: string | null = null;
-  if (input.promoCode !== undefined && input.promoCode !== null) {
-    if (typeof input.promoCode !== "string") {
-      return { ok: false, error: INVALID_PROMO_CODE_MESSAGE };
-    }
-    const normalized = normalizePromoCode(input.promoCode);
-    if (normalized) {
-      if (!isWellFormedPromoCode(normalized)) {
-        return { ok: false, error: INVALID_PROMO_CODE_MESSAGE };
-      }
-      promoCode = normalized;
-    }
-  }
-
   return {
     ok: true,
     value: {
@@ -108,7 +94,6 @@ export function parseOrderRequest(body: unknown): OrderRequestParseResult {
         productId,
         quantity,
       })),
-      promoCode,
     },
   };
 }

@@ -7,7 +7,6 @@ import ProductCard from "@/components/ProductCard";
 import AddToCartButton from "@/app/products/[id]/AddToCartButton";
 import CartPage from "@/app/cart/page";
 import { CartProvider, useCart } from "@/lib/cart-context";
-import type { PromoDetails } from "@/lib/promo";
 
 const product = {
   id: "fairy-wing-flakes",
@@ -17,24 +16,15 @@ const product = {
   image: "/products/fairy-wing.svg",
   category: "Chunky Glitter",
 };
-const promo: PromoDetails = {
-  code: "SPARKLE10",
-  description: "10% off",
-  discountType: "PERCENT",
-  discountValue: 10,
-  minSubtotal: null,
-};
 const storageKey = "glitter-gallery-cart";
 
 function Controls() {
   const cart = useCart();
   return (
     <>
-      <button onClick={() => cart.applyPromo(promo)}>Apply test promo</button>
-      <button onClick={cart.removePromo}>Remove test promo</button>
       <button onClick={cart.clearCart}>Clear cart</button>
       <output aria-label="Cart state">
-        {JSON.stringify({ items: cart.items, promo: cart.promo, total: cart.total })}
+        {JSON.stringify({ items: cart.items, total: cart.total })}
       </output>
     </>
   );
@@ -81,7 +71,7 @@ function productForCart() {
   return { id, name, price, image };
 }
 
-it("persists duplicate adds, quantity changes, and promos without losing cents", async () => {
+it("persists duplicate adds and quantity changes without losing cents", async () => {
   const user = userEvent.setup();
   const view = render(
     <CartProvider>
@@ -93,21 +83,37 @@ it("persists duplicate adds, quantity changes, and promos without losing cents",
   await user.click(screen.getByRole("button", { name: /add to cart/i }));
   await user.click(screen.getByRole("button", { name: /add to cart/i }));
   await user.click(screen.getByRole("button", { name: "Increase quantity" }));
-  await user.click(screen.getByRole("button", { name: "Apply test promo" }));
   view.unmount();
 
   const restored = render(<CartProvider><CartPage /><Controls /></CartProvider>);
   expect(cartState().items[0].quantity).toBe(3);
-  expect(cartState().promo).toEqual(promo);
-  expect(cartState().total).toBe(37.77);
+  expect(cartState().total).toBe(41.97);
 
   await user.click(screen.getByRole("button", { name: "Decrease quantity" }));
-  await user.click(screen.getByRole("button", { name: "Remove test promo" }));
   restored.unmount();
   render(<CartProvider><Controls /></CartProvider>);
   expect(cartState().items[0].quantity).toBe(2);
-  expect(cartState().promo).toBeNull();
   expect(cartState().total).toBe(27.98);
+});
+
+it.each([
+  {
+    code: "SPARKLE10",
+    description: "10% off",
+    discountType: "PERCENT",
+    discountValue: 10,
+    minSubtotal: null,
+  },
+  { code: "INVALID" },
+])("restores older carts without applying saved adjustments", (promo) => {
+  const items = [{ ...productForCart(), quantity: 2 }];
+  sessionStorage.setItem(storageKey, JSON.stringify({ items, promo }));
+
+  render(<CartProvider><CartPage /><Controls /></CartProvider>);
+
+  expect(cartState()).toEqual({ items, total: 27.98 });
+  expect(JSON.parse(sessionStorage.getItem(storageKey)!)).toEqual({ items });
+  expect(screen.queryByLabelText(/promo code/i)).not.toBeInTheDocument();
 });
 
 it.each(["Remove", "Decrease quantity", "Clear cart"])(
@@ -115,7 +121,6 @@ it.each(["Remove", "Decrease quantity", "Clear cart"])(
   async (button) => {
     sessionStorage.setItem(storageKey, JSON.stringify({
       items: [{ ...productForCart(), quantity: 1 }],
-      promo: null,
     }));
     const user = userEvent.setup();
     const view = render(<CartProvider><CartPage /><Controls /></CartProvider>);
@@ -127,24 +132,22 @@ it.each(["Remove", "Decrease quantity", "Clear cart"])(
   }
 );
 
-it("clears the saved promo along with the cart on checkout completion", async () => {
+it("clears the saved cart on checkout completion", async () => {
   sessionStorage.setItem(storageKey, JSON.stringify({
     items: [{ ...productForCart(), quantity: 1 }],
-    promo,
   }));
   const user = userEvent.setup();
   const view = render(<CartProvider><Controls /></CartProvider>);
   await user.click(screen.getByRole("button", { name: "Clear cart" }));
   view.unmount();
   render(<CartProvider><Controls /></CartProvider>);
-  expect(cartState()).toEqual({ items: [], promo: null, total: 0 });
+  expect(cartState()).toEqual({ items: [], total: 0 });
   expect(sessionStorage.getItem(storageKey)).toBeNull();
 });
 
 it("does not overwrite saved data during hydration, including Strict Mode effects", () => {
   const saved = JSON.stringify({
     items: [{ ...productForCart(), quantity: 2 }],
-    promo,
   });
   sessionStorage.setItem(storageKey, saved);
   const setItem = jest.spyOn(Storage.prototype, "setItem");
@@ -173,9 +176,9 @@ it("does not overwrite saved data during hydration, including Strict Mode effect
 
 it.each([
   "{broken",
-  JSON.stringify({ items: [{ id: "invalid" }], promo: null }),
-  JSON.stringify({ items: [{ ...productForCart(), quantity: -1 }], promo: null }),
-  JSON.stringify({ items: [], promo: { code: "INVALID" } }),
+  JSON.stringify({ items: [{ id: "invalid" }] }),
+  JSON.stringify({ items: [{ ...productForCart(), quantity: -1 }] }),
+  JSON.stringify({ items: "invalid" }),
 ])("reports malformed stored data and starts with an empty cart", (saved) => {
   sessionStorage.setItem(storageKey, saved);
   const error = jest.spyOn(console, "error").mockImplementation(() => {});

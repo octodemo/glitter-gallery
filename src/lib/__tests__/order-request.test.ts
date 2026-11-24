@@ -16,27 +16,15 @@ describe("parseOrderRequest", () => {
         email: "fan@example.com",
         address: "123 Sparkle St\nSan Francisco, CA 94107",
         items: [{ productId: "silver-moon-dust", quantity: 2 }],
-        promoCode: null,
       },
     });
   });
 
-  it("normalizes the promo code", () => {
-    const result = parseOrderRequest({ ...valid, promoCode: " sparkle10 " });
-    expect(result.ok && result.value.promoCode).toBe("SPARKLE10");
-  });
-
-  it("treats a blank promo code as no promo code", () => {
-    const result = parseOrderRequest({ ...valid, promoCode: "   " });
-    expect(result.ok && result.value.promoCode).toBeNull();
-  });
-
-  it("rejects malformed promo codes", () => {
-    expect(parseOrderRequest({ ...valid, promoCode: "NOT VALID!" })).toEqual({
+  it("rejects unsupported checkout fields", () => {
+    expect(parseOrderRequest({ ...valid, promoCode: "SPARKLE10" })).toEqual({
       ok: false,
-      error: "That promo code isn't valid.",
+      error: "Checkout details changed. Please refresh and review your ethically sourced glitter order.",
     });
-    expect(parseOrderRequest({ ...valid, promoCode: 42 }).ok).toBe(false);
   });
 
   it("merges duplicate products", () => {

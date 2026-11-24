@@ -3,7 +3,6 @@
 import Image from "next/image";
 import Link from "next/link";
 import OrderTotals from "@/components/OrderTotals";
-import PromoCodeForm from "@/components/PromoCodeForm";
 import { useCart } from "@/lib/cart-context";
 
 export default function CartPage() {
@@ -70,9 +69,8 @@ export default function CartPage() {
               </li>
             ))}
           </ul>
-          <div className="p-6 bg-purple-50/50 grid gap-6 sm:grid-cols-2 sm:items-start dark:bg-slate-800/60">
-            <PromoCodeForm />
-            <div className="space-y-4">
+          <div className="p-6 bg-purple-50/50 dark:bg-slate-800/60">
+            <div className="space-y-4 sm:ml-auto sm:max-w-sm">
               <p className="text-sm text-purple-700 dark:text-purple-300">
                 <span className="font-medium">{totalItems}</span> item
                 {totalItems === 1 ? "" : "s"}

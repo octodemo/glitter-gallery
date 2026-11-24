@@ -1,13 +1,7 @@
 "use client";
 
 import { createContext, useContext, useReducer, useEffect, useCallback, useMemo, type ReactNode } from "react";
-import {
-  evaluatePromo,
-  fromCents,
-  toCents,
-  type PromoDetails,
-  type PromoEvaluation,
-} from "@/lib/promo";
+import { fromCents, toCents } from "@/lib/money";
 
 export interface CartItem {
   id: string;
@@ -24,14 +18,6 @@ interface CartContextType {
   updateQuantity: (id: string, quantity: number) => void;
   clearCart: () => void;
   totalItems: number;
-  subtotal: number;
-  /** Promo code the shopper applied, even if the cart no longer qualifies. */
-  promo: PromoDetails | null;
-  /** Result of applying `promo` to the current subtotal; null when no promo. */
-  promoEvaluation: PromoEvaluation | null;
-  applyPromo: (promo: PromoDetails) => void;
-  removePromo: () => void;
-  discount: number;
   total: number;
 }
 
@@ -40,7 +26,6 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 const STORAGE_KEY = "glitter-gallery-cart";
 interface CartState {
   items: CartItem[];
-  promo: PromoDetails | null;
 }
 
 type CartAction =
@@ -48,10 +33,9 @@ type CartAction =
   | { type: "add"; product: Omit<CartItem, "quantity"> }
   | { type: "remove"; id: string }
   | { type: "quantity"; id: string; quantity: number }
-  | { type: "clear" }
-  | { type: "promo"; promo: PromoDetails | null };
+  | { type: "clear" };
 
-const emptyCart: CartState = { items: [], promo: null };
+const emptyCart: CartState = { items: [] };
 
 function cartReducer(
   state: CartState & { restored: boolean },
@@ -59,7 +43,7 @@ function cartReducer(
 ): CartState & { restored: boolean } {
   switch (action.type) {
     case "restore":
-      return { ...action.cart, restored: true };
+      return { items: action.cart.items, restored: true };
     case "add": {
       const existing = state.items.some((item) => item.id === action.product.id);
       return {
@@ -86,17 +70,15 @@ function cartReducer(
       };
     case "clear":
       return { ...emptyCart, restored: state.restored };
-    case "promo":
-      return { ...state, promo: action.promo };
   }
 }
 
 function isCartState(value: unknown): value is CartState {
   if (typeof value !== "object" || value === null) return false;
-  if (!("items" in value) || !Array.isArray(value.items) || !("promo" in value)) {
+  if (!("items" in value) || !Array.isArray(value.items)) {
     return false;
   }
-  const validItems = value.items.every(
+  return value.items.every(
     (item: unknown) =>
       typeof item === "object" && item !== null &&
       "id" in item && typeof item.id === "string" &&
@@ -107,25 +89,10 @@ function isCartState(value: unknown): value is CartState {
       "quantity" in item && typeof item.quantity === "number" &&
       Number.isSafeInteger(item.quantity) && item.quantity > 0
   );
-  const promo = value.promo;
-  return validItems && (
-    promo === null ||
-    (typeof promo === "object" &&
-      "code" in promo && typeof promo.code === "string" &&
-      "description" in promo && typeof promo.description === "string" &&
-      "discountType" in promo &&
-      (promo.discountType === "PERCENT" || promo.discountType === "FIXED") &&
-      "discountValue" in promo && typeof promo.discountValue === "number" &&
-      Number.isFinite(promo.discountValue) && promo.discountValue >= 0 &&
-      "minSubtotal" in promo &&
-      (promo.minSubtotal === null ||
-        (typeof promo.minSubtotal === "number" &&
-          Number.isFinite(promo.minSubtotal) && promo.minSubtotal >= 0)))
-  );
 }
 
 export function CartProvider({ children }: { children: ReactNode }) {
-  const [{ items, promo, restored }, dispatch] = useReducer(cartReducer, {
+  const [{ items, restored }, dispatch] = useReducer(cartReducer, {
     ...emptyCart,
     restored: false,
   });
@@ -137,7 +104,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       if (saved !== null) {
         const parsed: unknown = JSON.parse(saved);
         if (!isCartState(parsed)) throw new Error("Invalid saved cart");
-        cart = parsed;
+        cart = { items: parsed.items };
       }
     } catch (error) {
       console.error("Unable to restore the saved cart.", error);
@@ -149,15 +116,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
     // Do not overwrite the saved cart with the server's empty initial state.
     if (!restored) return;
     try {
-      if (items.length === 0 && promo === null) {
+      if (items.length === 0) {
         sessionStorage.removeItem(STORAGE_KEY);
       } else {
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ items, promo }));
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ items }));
       }
     } catch (error) {
       console.error("Unable to save the cart for navigation.", error);
     }
-  }, [items, promo, restored]);
+  }, [items, restored]);
 
   const addItem = useCallback((product: Omit<CartItem, "quantity">) => {
     dispatch({ type: "add", product });
@@ -175,34 +142,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
     dispatch({ type: "clear" });
   }, []);
 
-  const applyPromo = useCallback((details: PromoDetails) => {
-    dispatch({ type: "promo", promo: details });
-  }, []);
-
-  const removePromo = useCallback(() => {
-    dispatch({ type: "promo", promo: null });
-  }, []);
-
   const totalItems = useMemo(
     () => items.reduce((sum, item) => sum + item.quantity, 0),
     [items]
   );
 
-  const subtotal = useMemo(
+  const total = useMemo(
     () =>
       fromCents(
         items.reduce((sum, item) => sum + toCents(item.price) * item.quantity, 0)
       ),
     [items]
   );
-
-  const promoEvaluation = useMemo(
-    () => (promo ? evaluatePromo(promo, subtotal) : null),
-    [promo, subtotal]
-  );
-
-  const discount = promoEvaluation?.discount ?? 0;
-  const total = promoEvaluation?.total ?? subtotal;
 
   const value = useMemo(
     () => ({
@@ -212,12 +163,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
       updateQuantity,
       clearCart,
       totalItems,
-      subtotal,
-      promo,
-      promoEvaluation,
-      applyPromo,
-      removePromo,
-      discount,
       total,
     }),
     [
@@ -227,12 +172,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
       updateQuantity,
       clearCart,
       totalItems,
-      subtotal,
-      promo,
-      promoEvaluation,
-      applyPromo,
-      removePromo,
-      discount,
       total,
     ]
   );
