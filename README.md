@@ -95,6 +95,31 @@ or `public/`, when the triggering actor has write access. After editing the
 reviewer, run `gh aw compile campaign-review` and commit both the Markdown
 source and generated `.lock.yml` file.
 
+## Automatic CI/CD repair
+
+The [CI failure repair agent](.github/workflows/ci-failure-repair.md) reacts to
+failed **CI** and **CD** runs on `main`. It diagnoses failed-step logs and opens
+one minimal draft repair PR for application or CI/CD workflow defects. Stale
+runs and duplicate incidents are skipped. Credential, infrastructure, and
+production database problems become actionable issues instead of speculative
+code changes. It never merges, deploys, accesses production, or disables checks.
+Pull-request failures are excluded to avoid executing untrusted PR code.
+
+Before enabling repairs, install a GitHub App on `octodemo/glitter-gallery`
+with repository permissions **Contents: read/write**, **Pull requests:
+read/write**, **Issues: read/write**, and **Workflows: read/write**. Set the
+repository Actions variable `CI_REPAIR_APP_ID` to its client ID and the Actions
+secret `CI_REPAIR_APP_PRIVATE_KEY` to its private key. The App is used only for
+safe-output writes; its commits trigger normal CI on repair PRs. Organization
+Copilot billing must allow Actions inference through `copilot-requests: write`.
+Missing configuration prevents successful operation.
+
+Merge both the Markdown source and generated `.lock.yml` into `main` to activate
+the completion trigger; existing failures are not replayed automatically.
+After editing the agent, run `gh aw compile ci-failure-repair` and include the
+regenerated lock file. Review and merge each repair normally; deployment and
+production migration checks still run through the existing CD workflow.
+
 ---
 
 ## 🚀 Deployment
